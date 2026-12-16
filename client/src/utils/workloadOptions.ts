@@ -1,0 +1,81 @@
+import {
+  AI_PROVIDERS,
+  QUALITY_REQUIREMENTS,
+  TASK_TYPES,
+  type AIProvider,
+  type QualityRequirement,
+  type TaskType,
+  type WorkloadDraft,
+} from '../types/workload';
+
+export const PROVIDER_MODEL_PLACEHOLDERS: Record<AIProvider, string> = {
+  OpenAI: 'e.g. gpt-4o, gpt-4o-mini',
+  Anthropic: 'e.g. claude-3-7-sonnet, claude-3-5-haiku',
+  Google: 'e.g. gemini-2.5-pro, gemini-2.5-flash',
+  DeepSeek: 'e.g. deepseek-chat, deepseek-reasoner',
+  Mistral: 'e.g. mistral-large-latest, mistral-small-latest',
+  Groq: 'e.g. llama-3.3-70b-versatile, mixtral-8x7b-32768',
+};
+
+export const TASK_TYPE_DESCRIPTIONS: Record<TaskType, string> = {
+  Chat: 'Multi-turn conversational assistants and support bots',
+  Classification: 'Intent detection, routing, sentiment, or moderation',
+  Summarization: 'Condensing documents, tickets, or meeting transcripts',
+  Extraction: 'Structured JSON, entity, or field parsing from text',
+  Other: 'Code generation, translation, or custom workflows',
+};
+
+export const QUALITY_DESCRIPTIONS: Record<QualityRequirement, string> = {
+  'Cost-sensitive': 'Prioritize aggressive cost reduction where slight tradeoffs are acceptable',
+  Balanced: 'Preserve strong output reliability while capturing practical savings',
+  'Highest quality': 'Maintain frontier-level reasoning and accuracy with minimal risk',
+};
+
+export function createWorkloadId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `wl-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function createEmptyWorkload(): WorkloadDraft {
+  return {
+    id: createWorkloadId(),
+    name: '',
+    provider: '',
+    modelIdentifier: '',
+    monthlyRequests: '',
+    avgInputTokens: '',
+    avgOutputTokens: '',
+    taskType: '',
+    qualityRequirement: '',
+    repeatedPromptPrefixPercent: '0',
+    batchEligiblePercent: '0',
+    optionalMonthlyBillUsd: '',
+  };
+}
+
+export function getModelPlaceholder(provider: AIProvider | ''): string {
+  if (!provider) {
+    return 'e.g. gpt-4o, claude-3-7-sonnet, gemini-2.5-flash';
+  }
+  return PROVIDER_MODEL_PLACEHOLDERS[provider];
+}
+
+export function formatInteger(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
+export function isValidProvider(value: unknown): value is AIProvider {
+  return typeof value === 'string' && (AI_PROVIDERS as readonly string[]).includes(value);
+}
+
+export function isValidTaskType(value: unknown): value is TaskType {
+  return typeof value === 'string' && (TASK_TYPES as readonly string[]).includes(value);
+}
+
+export function isValidQualityRequirement(value: unknown): value is QualityRequirement {
+  return (
+    typeof value === 'string' && (QUALITY_REQUIREMENTS as readonly string[]).includes(value)
+  );
+}
