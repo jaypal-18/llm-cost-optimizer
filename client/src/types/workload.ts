@@ -60,3 +60,46 @@ export interface WorkloadEntry {
 }
 
 export type WorkloadFieldErrors = Partial<Record<WorkloadEditableField, string>>;
+
+export interface ExtractedWorkloadData {
+  name: string | null;
+  provider: AIProvider | null;
+  modelIdentifier: string | null;
+  monthlyRequests: number | null;
+  avgInputTokens: number | null;
+  avgOutputTokens: number | null;
+  taskType: TaskType | null;
+  qualityRequirement: QualityRequirement | null;
+  repeatedPromptPrefixPercent: number | null;
+  batchEligiblePercent: number | null;
+  optionalMonthlyBillUsd: number | null;
+}
+
+export interface FlaggedWorkloadField {
+  field: WorkloadEditableField;
+  reason: string;
+}
+
+export interface AIWorkloadParseResult {
+  extractedWorkload: ExtractedWorkloadData;
+  missingFields: WorkloadEditableField[];
+  flaggedFields: FlaggedWorkloadField[];
+  summaryNotes: string[];
+}
+
+export interface AIStatusResponse {
+  configured: boolean;
+  provider: string;
+  model: string | null;
+}
+
+export interface ValidateWorkloadsSuccessResponse {
+  valid: true;
+  workloads: WorkloadEntry[];
+  summary: {
+    workloadCount: number;
+    totalMonthlyRequests: number;
+    totalMonthlyInputTokens: number;
+    totalMonthlyOutputTokens: number;
+  };
+}

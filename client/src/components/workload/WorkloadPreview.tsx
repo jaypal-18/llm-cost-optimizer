@@ -159,9 +159,9 @@ export function WorkloadPreview({ entries, onEdit }: WorkloadPreviewProps) {
       <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-100/70 p-4 text-xs text-slate-600">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
         <p>
-          Day 1 Preview: Cost calculations, official model pricing lookups, and optimization
-          recommendations are intentionally deferred to upcoming development phases. No synthetic
-          financial estimates are displayed.
+          Workload Intake Verified: Cost calculations, official model pricing lookups, and
+          optimization recommendations are intentionally deferred to upcoming development phases. No
+          synthetic financial estimates are displayed.
         </p>
       </div>
     </div>

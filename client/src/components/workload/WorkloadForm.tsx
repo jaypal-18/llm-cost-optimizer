@@ -1,13 +1,30 @@
-import { AlertCircle, Loader2, Plus, RotateCcw, Send } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Loader2, RotateCcw, Send } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useWorkloadSession } from '../../hooks/useWorkloadSession';
-import { validateWorkloadDraft, validateWorkloads } from '../../schemas/workloadSchema';
+import {
+  validateWorkloadDraft,
+  validateWorkloads,
+  workloadCollectionSchema,
+} from '../../schemas/workloadSchema';
+import {
+  getAiStatus,
+  validateWorkloadsOnServer,
+  WorkloadApiError,
+} from '../../services/workloadService';
 import type {
+  AIStatusResponse,
+  AIWorkloadParseResult,
+  WorkloadDraft,
   WorkloadEditableField,
   WorkloadEntry,
   WorkloadFieldErrors,
 } from '../../types/workload';
-import { WorkloadCard } from './WorkloadCard';
+import { LoadingState } from '../common/LoadingState';
+import { ValidationMessage } from '../common/ValidationMessage';
+import { AddWorkloadButton } from './AddWorkloadButton';
+import { AIWorkloadInput } from './AIWorkloadInput';
+import { AIWorkloadPreview } from './AIWorkloadPreview';
+import { WorkloadList } from './WorkloadList';
 import { WorkloadPreview } from './WorkloadPreview';
 
 export function WorkloadForm() {
@@ -15,18 +32,47 @@ export function WorkloadForm() {
     workloads,
     maxWorkloads,
     addWorkload,
+    addPreparedWorkload,
     removeWorkload,
     updateWorkloadField,
     resetWorkloads,
   } = useWorkloadSession();
 
   const [errorsById, setErrorsById] = useState<Record<string, WorkloadFieldErrors>>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validatedEntries, setValidatedEntries] = useState<WorkloadEntry[] | null>(null);
 
+  const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
+  const [aiStatusChecked, setAiStatusChecked] = useState(false);
+  const [pendingAiResult, setPendingAiResult] = useState<{
+    key: number;
+    result: AIWorkloadParseResult;
+  } | null>(null);
+  const [intakeNotice, setIntakeNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getAiStatus(controller.signal)
+      .then((status) => {
+        setAiStatus(status);
+        setAiStatusChecked(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAiStatus(null);
+          setAiStatusChecked(true);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
   const handleFieldChange = (id: string, field: WorkloadEditableField, value: string) => {
     updateWorkloadField(id, field, value);
+    setFormError(null);
 
     // Clear the edited field's error immediately while typing to reduce visual friction.
     setErrorsById((prev) => {
@@ -58,8 +104,16 @@ export function WorkloadForm() {
     }));
   };
 
+  const handleAddEmpty = () => {
+    addWorkload();
+    setFormError(null);
+    setIntakeNotice(null);
+  };
+
   const handleRemoveWorkload = (id: string) => {
     removeWorkload(id);
+    setFormError(null);
+    setIntakeNotice(null);
     setErrorsById((prev) => {
       if (!(id in prev)) {
         return prev;
@@ -73,28 +127,73 @@ export function WorkloadForm() {
   const handleReset = () => {
     resetWorkloads();
     setErrorsById({});
+    setFormError(null);
     setHasAttemptedSubmit(false);
     setValidatedEntries(null);
+    setPendingAiResult(null);
+    setIntakeNotice(null);
+  };
+
+  const handleAiParsed = (result: AIWorkloadParseResult) => {
+    setPendingAiResult({
+      key: Date.now(),
+      result,
+    });
+    setIntakeNotice(null);
+  };
+
+  const handleConfirmAiWorkload = (confirmedDraft: WorkloadDraft) => {
+    if (workloads.length >= maxWorkloads) {
+      return;
+    }
+    addPreparedWorkload(confirmedDraft);
+    setPendingAiResult(null);
+    setFormError(null);
+    setIntakeNotice(
+      `Added "${confirmedDraft.name.trim()}" to your workloads. Saved to this browser session.`,
+    );
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setHasAttemptedSubmit(true);
+    setFormError(null);
+    setIntakeNotice(null);
+
+    if (workloads.length === 0) {
+      setFormError('Add at least one AI workload before validating and previewing.');
+      return;
+    }
+
+    const collectionCheck = workloadCollectionSchema.safeParse(workloads);
+    const localResult = validateWorkloads(workloads);
+    setErrorsById(localResult.errorsById);
+
+    if (!collectionCheck.success || localResult.hasErrors) {
+      if (!localResult.hasErrors && !collectionCheck.success) {
+        setFormError(
+          collectionCheck.error.issues[0]?.message ?? 'Please check your workload entries.',
+        );
+      }
+      setValidatedEntries(null);
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      // Brief async yield so loading state renders predictably and prepares for Day 2 API calls.
-      await new Promise((resolve) => window.setTimeout(resolve, 180));
-
-      const result = validateWorkloads(workloads);
-      setErrorsById(result.errorsById);
-
-      if (result.hasErrors) {
-        setValidatedEntries(null);
-        return;
+      const serverValidation = await validateWorkloadsOnServer(workloads);
+      setValidatedEntries(serverValidation.workloads);
+    } catch (error) {
+      setValidatedEntries(null);
+      if (error instanceof WorkloadApiError) {
+        if (error.errorsById && Object.keys(error.errorsById).length > 0) {
+          setErrorsById(error.errorsById);
+        }
+        setFormError(error.formError || error.message);
+      } else {
+        setFormError('Failed to validate workloads with the server. Please try again.');
       }
-
-      setValidatedEntries(result.validEntries);
     } finally {
       setIsSubmitting(false);
     }
@@ -114,87 +213,116 @@ export function WorkloadForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
-      {hasAttemptedSubmit && totalErrorCards > 0 ? (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
-        >
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">
-              Please review {totalErrorCards}{' '}
-              {totalErrorCards === 1 ? 'workload card' : 'workload cards'} before continuing.
-            </p>
-            <p className="mt-0.5 text-xs text-rose-700">
-              Required fields and numeric constraints are highlighted below.
-            </p>
-          </div>
-        </div>
+    <div className="space-y-6">
+      <AIWorkloadInput
+        aiStatus={aiStatus}
+        aiStatusChecked={aiStatusChecked}
+        disabled={isSubmitting}
+        onParsed={handleAiParsed}
+      />
+
+      {pendingAiResult ? (
+        <AIWorkloadPreview
+          key={pendingAiResult.key}
+          parseResult={pendingAiResult.result}
+          canAddMore={workloads.length < maxWorkloads}
+          onConfirmAdd={handleConfirmAiWorkload}
+          onDiscard={() => setPendingAiResult(null)}
+        />
       ) : null}
 
-      <div className="space-y-5">
-        {workloads.map((workload, index) => (
-          <WorkloadCard
-            key={workload.id}
-            workload={workload}
-            index={index}
-            canRemove={workloads.length > 1}
-            errors={errorsById[workload.id] ?? {}}
-            onFieldChange={handleFieldChange}
-            onFieldBlur={handleFieldBlur}
-            onRemove={handleRemoveWorkload}
+      {intakeNotice ? (
+        <ValidationMessage
+          variant="success"
+          title={intakeNotice}
+          description="You can continue editing its fields below or add more workloads."
+        />
+      ) : null}
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        {formError ? (
+          <ValidationMessage
+            variant="error"
+            title={formError}
+            description={
+              totalErrorCards > 0
+                ? 'Required fields and numeric constraints are highlighted on the cards below.'
+                : undefined
+            }
           />
-        ))}
-      </div>
+        ) : hasAttemptedSubmit && totalErrorCards > 0 ? (
+          <ValidationMessage
+            variant="error"
+            title={`Please review ${totalErrorCards} ${totalErrorCards === 1 ? 'workload card' : 'workload cards'} before continuing.`}
+            description="Required fields and numeric constraints are highlighted below."
+          />
+        ) : null}
 
-      <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:p-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={addWorkload}
-            disabled={workloads.length >= maxWorkloads || isSubmitting}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Another Workload</span>
-          </button>
+        <WorkloadList
+          workloads={workloads}
+          errorsById={errorsById}
+          maxWorkloads={maxWorkloads}
+          onFieldChange={handleFieldChange}
+          onFieldBlur={handleFieldBlur}
+          onRemove={handleRemoveWorkload}
+          onAddEmpty={handleAddEmpty}
+        />
 
-          <button
-            type="button"
-            onClick={handleReset}
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 disabled:opacity-50"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Reset</span>
-          </button>
+        {isSubmitting ? (
+          <LoadingState
+            message="Validating workloads with backend API..."
+            detail="Verifying schema constraints before preview."
+          />
+        ) : null}
+
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <AddWorkloadButton
+              onClick={handleAddEmpty}
+              disabled={workloads.length >= maxWorkloads || isSubmitting}
+            />
+
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 disabled:opacity-50"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <span className="text-xs text-slate-500">
+              {workloads.length} of {maxWorkloads} workloads
+            </span>
+
+            <button
+              type="submit"
+              disabled={isSubmitting || workloads.length === 0}
+              title={
+                workloads.length === 0
+                  ? 'Add at least one workload to validate and preview'
+                  : 'Validate all workloads on frontend and backend'
+              }
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Validating...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>Validate &amp; Preview Workloads</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
-
-        <div className="flex items-center justify-between gap-4 sm:justify-end">
-          <span className="text-xs text-slate-500">
-            {workloads.length} of {maxWorkloads} workloads
-          </span>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Validating...</span>
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" aria-hidden="true" />
-                <span>Validate & Preview Workloads</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }

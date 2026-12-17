@@ -52,7 +52,7 @@ export function Footer() {
                   : 'Checking API'}
             </span>
           </span>
-          <span>MVP · Day 1 Foundation</span>
+          <span>MVP · Workload Intake</span>
         </div>
       </div>
     </footer>

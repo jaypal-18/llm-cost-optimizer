@@ -59,8 +59,24 @@ function optionalPositiveCurrencyField(label: string) {
     });
 }
 
+export const MAX_WORKLOADS_PER_SUBMISSION = 25;
+export const AI_DESCRIPTION_MIN_CHARS = 10;
+export const AI_DESCRIPTION_MAX_CHARS = 4000;
+
+export const aiDescriptionSchema = z
+  .string()
+  .trim()
+  .min(
+    AI_DESCRIPTION_MIN_CHARS,
+    `Please enter at least ${AI_DESCRIPTION_MIN_CHARS} characters describing your AI workload.`,
+  )
+  .max(
+    AI_DESCRIPTION_MAX_CHARS,
+    `Description must be ${AI_DESCRIPTION_MAX_CHARS.toLocaleString('en-US')} characters or fewer.`,
+  );
+
 export const workloadDraftSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().trim().min(1, 'Workload ID is required.').max(120),
   name: z
     .string()
     .trim()
@@ -82,11 +98,11 @@ export const workloadDraftSchema = z.object({
     max: 1_000_000_000,
   }),
   avgInputTokens: requiredIntegerField('Average input tokens', {
-    min: 1,
+    min: 0,
     max: 2_000_000,
   }),
   avgOutputTokens: requiredIntegerField('Average output tokens', {
-    min: 1,
+    min: 0,
     max: 500_000,
   }),
   taskType: z.enum(TASK_TYPES, {
@@ -98,12 +114,15 @@ export const workloadDraftSchema = z.object({
   repeatedPromptPrefixPercent: percentageField('Repeated prompt-prefix percentage'),
   batchEligiblePercent: percentageField('Batch-eligible percentage'),
   optionalMonthlyBillUsd: optionalPositiveCurrencyField('Reference monthly bill'),
-});
+}).strict();
 
 export const workloadCollectionSchema = z
   .array(workloadDraftSchema)
   .min(1, 'Add at least one AI workload to continue.')
-  .max(25, 'You can analyze up to 25 workloads per submission.');
+  .max(
+    MAX_WORKLOADS_PER_SUBMISSION,
+    `You can analyze up to ${MAX_WORKLOADS_PER_SUBMISSION} workloads per submission.`,
+  );
 
 export interface WorkloadValidationResult {
   validEntries: WorkloadEntry[];

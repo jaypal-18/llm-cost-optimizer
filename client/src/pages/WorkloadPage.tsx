@@ -22,8 +22,9 @@ export function WorkloadPage() {
                 AI Workload Intake
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Add one or more production AI workloads below. Your entries stay in this browser
-                session automatically so refreshing will not clear your progress.
+                Describe your AI workload in plain English or add workload cards manually below.
+                Your entries stay in this browser session automatically so refreshing will not clear
+                your progress.
               </p>
             </div>
           </div>

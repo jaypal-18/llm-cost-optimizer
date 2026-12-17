@@ -1,70 +1,98 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MAX_WORKLOADS_PER_SUBMISSION } from '../schemas/workloadSchema';
 import {
   type WorkloadDraft,
   type WorkloadEditableField,
 } from '../types/workload';
 import {
   createEmptyWorkload,
+  createWorkloadId,
   isValidProvider,
   isValidQualityRequirement,
   isValidTaskType,
 } from '../utils/workloadOptions';
 
-const STORAGE_KEY = 'llm-cost-optimizer:workloads:v1';
-const MAX_WORKLOADS = 25;
+export const WORKLOAD_SESSION_STORAGE_KEY = 'llm-cost-optimizer:workloads:v1';
 
-function sanitizeStoredWorkload(raw: unknown): WorkloadDraft | null {
-  if (typeof raw !== 'object' || raw === null) {
+function sanitizeStringField(value: unknown, fallback = '', maxLength = 200): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  return value.slice(0, maxLength);
+}
+
+function sanitizeStoredWorkload(
+  raw: unknown,
+  seenIds: Set<string>,
+): WorkloadDraft | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return null;
   }
 
   const record = raw as Record<string, unknown>;
-  const empty = createEmptyWorkload();
+  let id =
+    typeof record.id === 'string' && record.id.trim().length > 0 && record.id.length <= 120
+      ? record.id.trim()
+      : createWorkloadId();
+
+  if (seenIds.has(id)) {
+    id = createWorkloadId();
+  }
+  seenIds.add(id);
 
   return {
-    id: typeof record.id === 'string' && record.id.length > 0 ? record.id : empty.id,
-    name: typeof record.name === 'string' ? record.name : '',
+    id,
+    name: sanitizeStringField(record.name, '', 120),
     provider: isValidProvider(record.provider) ? record.provider : '',
-    modelIdentifier: typeof record.modelIdentifier === 'string' ? record.modelIdentifier : '',
-    monthlyRequests: typeof record.monthlyRequests === 'string' ? record.monthlyRequests : '',
-    avgInputTokens: typeof record.avgInputTokens === 'string' ? record.avgInputTokens : '',
-    avgOutputTokens: typeof record.avgOutputTokens === 'string' ? record.avgOutputTokens : '',
+    modelIdentifier: sanitizeStringField(record.modelIdentifier, '', 120),
+    monthlyRequests: sanitizeStringField(record.monthlyRequests, '', 32),
+    avgInputTokens: sanitizeStringField(record.avgInputTokens, '', 32),
+    avgOutputTokens: sanitizeStringField(record.avgOutputTokens, '', 32),
     taskType: isValidTaskType(record.taskType) ? record.taskType : '',
     qualityRequirement: isValidQualityRequirement(record.qualityRequirement)
       ? record.qualityRequirement
       : '',
-    repeatedPromptPrefixPercent:
-      typeof record.repeatedPromptPrefixPercent === 'string'
-        ? record.repeatedPromptPrefixPercent
-        : '0',
-    batchEligiblePercent:
-      typeof record.batchEligiblePercent === 'string' ? record.batchEligiblePercent : '0',
-    optionalMonthlyBillUsd:
-      typeof record.optionalMonthlyBillUsd === 'string' ? record.optionalMonthlyBillUsd : '',
+    repeatedPromptPrefixPercent: sanitizeStringField(
+      record.repeatedPromptPrefixPercent,
+      '0',
+      16,
+    ),
+    batchEligiblePercent: sanitizeStringField(record.batchEligiblePercent, '0', 16),
+    optionalMonthlyBillUsd: sanitizeStringField(record.optionalMonthlyBillUsd, '', 32),
   };
 }
 
-function loadInitialWorkloads(): WorkloadDraft[] {
+export function loadWorkloadsFromStorage(storage: Pick<Storage, 'getItem'>): WorkloadDraft[] {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) {
+    const raw = storage.getItem(WORKLOAD_SESSION_STORAGE_KEY);
+    if (raw === null) {
       return [createEmptyWorkload()];
     }
 
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       return [createEmptyWorkload()];
     }
 
-    const sanitized = parsed
-      .map(sanitizeStoredWorkload)
-      .filter((item): item is WorkloadDraft => item !== null)
-      .slice(0, MAX_WORKLOADS);
+    if (parsed.length === 0) {
+      return [];
+    }
 
+    const seenIds = new Set<string>();
+    const sanitized = parsed
+      .map((item) => sanitizeStoredWorkload(item, seenIds))
+      .filter((item): item is WorkloadDraft => item !== null)
+      .slice(0, MAX_WORKLOADS_PER_SUBMISSION);
+
+    // If stored array had only corrupted non-object entries, recover safely.
     return sanitized.length > 0 ? sanitized : [createEmptyWorkload()];
   } catch {
     return [createEmptyWorkload()];
   }
+}
+
+function loadInitialWorkloads(): WorkloadDraft[] {
+  return loadWorkloadsFromStorage(window.sessionStorage);
 }
 
 export function useWorkloadSession() {
@@ -72,7 +100,10 @@ export function useWorkloadSession() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(workloads));
+      window.sessionStorage.setItem(
+        WORKLOAD_SESSION_STORAGE_KEY,
+        JSON.stringify(workloads),
+      );
     } catch {
       // Ignore sessionStorage quota or privacy-mode errors gracefully.
     }
@@ -80,20 +111,27 @@ export function useWorkloadSession() {
 
   const addWorkload = useCallback(() => {
     setWorkloads((prev) => {
-      if (prev.length >= MAX_WORKLOADS) {
+      if (prev.length >= MAX_WORKLOADS_PER_SUBMISSION) {
         return prev;
       }
       return [...prev, createEmptyWorkload()];
     });
   }, []);
 
-  const removeWorkload = useCallback((id: string) => {
+  const addPreparedWorkload = useCallback((draft: WorkloadDraft) => {
     setWorkloads((prev) => {
-      if (prev.length <= 1) {
+      if (prev.length >= MAX_WORKLOADS_PER_SUBMISSION) {
         return prev;
       }
-      return prev.filter((item) => item.id !== id);
+      const uniqueId = prev.some((item) => item.id === draft.id)
+        ? createWorkloadId()
+        : draft.id;
+      return [...prev, { ...draft, id: uniqueId }];
     });
+  }, []);
+
+  const removeWorkload = useCallback((id: string) => {
+    setWorkloads((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const updateWorkloadField = useCallback(
@@ -114,16 +152,21 @@ export function useWorkloadSession() {
   );
 
   const resetWorkloads = useCallback(() => {
-    const fresh = [createEmptyWorkload()];
-    setWorkloads(fresh);
+    setWorkloads([createEmptyWorkload()]);
+  }, []);
+
+  const clearWorkloads = useCallback(() => {
+    setWorkloads([]);
   }, []);
 
   return {
     workloads,
-    maxWorkloads: MAX_WORKLOADS,
+    maxWorkloads: MAX_WORKLOADS_PER_SUBMISSION,
     addWorkload,
+    addPreparedWorkload,
     removeWorkload,
     updateWorkloadField,
     resetWorkloads,
+    clearWorkloads,
   };
 }

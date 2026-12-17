@@ -2,7 +2,9 @@ import cors, { type CorsOptions } from 'cors';
 import express, { type Express } from 'express';
 import { env } from './config/env.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { aiRouter } from './routes/aiRoutes.js';
 import { healthRouter } from './routes/healthRoutes.js';
+import { workloadRouter } from './routes/workloadRoutes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -33,6 +35,8 @@ export function createApp(): Express {
   app.use(express.urlencoded({ extended: true, limit: env.jsonBodyLimit }));
 
   app.use('/api', healthRouter);
+  app.use('/api', aiRouter);
+  app.use('/api', workloadRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

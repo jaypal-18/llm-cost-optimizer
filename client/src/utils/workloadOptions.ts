@@ -3,9 +3,11 @@ import {
   QUALITY_REQUIREMENTS,
   TASK_TYPES,
   type AIProvider,
+  type ExtractedWorkloadData,
   type QualityRequirement,
   type TaskType,
   type WorkloadDraft,
+  type WorkloadEditableField,
 } from '../types/workload';
 
 export const PROVIDER_MODEL_PLACEHOLDERS: Record<AIProvider, string> = {
@@ -78,4 +80,45 @@ export function isValidQualityRequirement(value: unknown): value is QualityRequi
   return (
     typeof value === 'string' && (QUALITY_REQUIREMENTS as readonly string[]).includes(value)
   );
+}
+
+export const WORKLOAD_FIELD_LABELS: Record<WorkloadEditableField, string> = {
+  name: 'Workload name',
+  provider: 'AI provider',
+  modelIdentifier: 'Model identifier',
+  monthlyRequests: 'Monthly request volume',
+  avgInputTokens: 'Average input tokens',
+  avgOutputTokens: 'Average output tokens',
+  taskType: 'Task type',
+  qualityRequirement: 'Quality requirement',
+  repeatedPromptPrefixPercent: 'Repeated prompt-prefix (%)',
+  batchEligiblePercent: 'Batch-eligible requests (%)',
+  optionalMonthlyBillUsd: 'Reported monthly bill (USD)',
+};
+
+export function extractedWorkloadToDraft(extracted: ExtractedWorkloadData): WorkloadDraft {
+  return {
+    id: createWorkloadId(),
+    name: extracted.name ?? '',
+    provider: extracted.provider ?? '',
+    modelIdentifier: extracted.modelIdentifier ?? '',
+    monthlyRequests:
+      extracted.monthlyRequests !== null ? String(extracted.monthlyRequests) : '',
+    avgInputTokens:
+      extracted.avgInputTokens !== null ? String(extracted.avgInputTokens) : '',
+    avgOutputTokens:
+      extracted.avgOutputTokens !== null ? String(extracted.avgOutputTokens) : '',
+    taskType: extracted.taskType ?? '',
+    qualityRequirement: extracted.qualityRequirement ?? '',
+    repeatedPromptPrefixPercent:
+      extracted.repeatedPromptPrefixPercent !== null
+        ? String(extracted.repeatedPromptPrefixPercent)
+        : '',
+    batchEligiblePercent:
+      extracted.batchEligiblePercent !== null ? String(extracted.batchEligiblePercent) : '',
+    optionalMonthlyBillUsd:
+      extracted.optionalMonthlyBillUsd !== null
+        ? String(extracted.optionalMonthlyBillUsd)
+        : '',
+  };
 }
