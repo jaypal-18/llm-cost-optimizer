@@ -6,6 +6,12 @@ LLM Cost Optimizer helps engineering and finance teams estimate their LLM API sp
 
 ---
 
+## Project Demo
+
+Watch the complete project demonstration:
+
+[▶ Watch Project Demo](https://youtu.be/fQ2ns_sDf_g3xyz)
+
 ## Features
 
 - **Landing Page (`/`):** Clear product positioning, step-by-step workflow overview, and summary of optimization levers.
