@@ -34,6 +34,7 @@ export function AIWorkloadInput({
   const [isParsing, setIsParsing] = useState(false);
 
   const isUnavailable = aiStatusChecked && aiStatus !== null && !aiStatus.configured;
+  const isDescriptionEmpty = description.trim().length === 0;
 
   const handleParse = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -107,8 +108,12 @@ export function AIWorkloadInput({
         <div className="mt-4">
           <ValidationMessage
             variant="info"
-            title="AI parsing is currently unconfigured on the server"
-            description="No server OPENAI_API_KEY is configured, so automatic text extraction is disabled. You can continue using the manual workload cards below."
+            title="Gemini AI parsing is not fully configured on the server"
+            description={
+              aiStatus?.reason
+                ? `${aiStatus.reason} You can still use the manual workload cards below.`
+                : 'Add a valid GEMINI_API_KEY and GEMINI_MODEL in server/.env to enable automatic text extraction. You can still use the manual workload cards below.'
+            }
           />
         </div>
       ) : null}
@@ -205,7 +210,7 @@ export function AIWorkloadInput({
 
           <button
             type="submit"
-            disabled={isParsing || disabled || isUnavailable}
+            disabled={isParsing || disabled || isDescriptionEmpty}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />

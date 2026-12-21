@@ -11,12 +11,12 @@ import {
 } from '../types/workload';
 
 export const PROVIDER_MODEL_PLACEHOLDERS: Record<AIProvider, string> = {
-  OpenAI: 'e.g. gpt-4o, gpt-4o-mini',
-  Anthropic: 'e.g. claude-3-7-sonnet, claude-3-5-haiku',
-  Google: 'e.g. gemini-2.5-pro, gemini-2.5-flash',
-  DeepSeek: 'e.g. deepseek-chat, deepseek-reasoner',
-  Mistral: 'e.g. mistral-large-latest, mistral-small-latest',
-  Groq: 'e.g. llama-3.3-70b-versatile, mixtral-8x7b-32768',
+  OpenAI: 'e.g. gpt-5, gpt-4.1, gpt-4o, gpt-4o-mini',
+  Anthropic: 'e.g. claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5',
+  Google: 'e.g. gemini-3.8-flash, gemini-2.5-pro',
+  DeepSeek: 'e.g. deepseek-flash, deepseek-v4-pro',
+  Mistral: 'e.g. mistral-large-4, mistral-small-4',
+  Groq: 'e.g. llama-3.3-70b-versatile, llama-3.1-8b-instant',
 };
 
 export const TASK_TYPE_DESCRIPTIONS: Record<TaskType, string> = {

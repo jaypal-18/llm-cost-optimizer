@@ -4,6 +4,7 @@ import { AppError } from './errorHandler.js';
 interface RateLimitOptions {
   windowMs: number;
   maxRequests: number;
+  message?: string;
 }
 
 interface BucketEntry {
@@ -41,7 +42,7 @@ export function createRateLimiter(options: RateLimitOptions) {
     if (current.count >= options.maxRequests) {
       next(
         new AppError(
-          'Too many AI parsing requests. Please wait a moment before trying again.',
+          options.message ?? 'Too many requests. Please wait a moment before trying again.',
           429,
           'RATE_LIMIT_EXCEEDED',
         ),

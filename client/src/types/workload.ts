@@ -91,6 +91,7 @@ export interface AIStatusResponse {
   configured: boolean;
   provider: string;
   model: string | null;
+  reason?: string;
 }
 
 export interface ValidateWorkloadsSuccessResponse {

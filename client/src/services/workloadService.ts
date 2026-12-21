@@ -62,7 +62,7 @@ function toWorkloadApiError(error: unknown, fallbackMessage: string): WorkloadAp
       });
     }
 
-    if (error.code === 'ECONNABORTED') {
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
       return new WorkloadApiError({
         message: 'The request timed out. Please try again.',
         code: 'REQUEST_TIMEOUT',

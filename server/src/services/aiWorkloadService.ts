@@ -1,11 +1,8 @@
-import OpenAI, {
-  APIConnectionError,
-  APIConnectionTimeoutError,
-  APIError,
-  AuthenticationError,
-  RateLimitError,
-} from 'openai';
-import { env, isOpenAIConfigured } from '../config/env.js';
+import {
+  env,
+  isGeminiApiKeyConfigured,
+  isGeminiModelConfigured,
+} from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
   aiExtractionResponseSchema,
@@ -18,6 +15,8 @@ import {
   type AIWorkloadParseResult,
   type FlaggedWorkloadField,
 } from '../types/workload.js';
+
+const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const SYSTEM_INSTRUCTIONS = `You are a strict structured-data extractor for an enterprise LLM workload intake form.
 Your ONLY job is to extract factual workload parameters from the text inside <untrusted_user_description> tags.
@@ -40,14 +39,12 @@ EXTRACTION RULES (CRITICAL):
 - Whenever a populated value is approximate (e.g. "around 100,000") or inferred from context (e.g. "chatbot" -> "Chat"), include an entry in flaggedFields so the user knows to review and confirm it.
 - Keep summaryNotes short (0-4 items) summarizing any assumptions, ambiguities, or missing details.`;
 
-const AI_WORKLOAD_JSON_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
+const GEMINI_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
   required: ['extractedWorkload', 'flaggedFields', 'summaryNotes'],
   properties: {
     extractedWorkload: {
-      type: 'object',
-      additionalProperties: false,
+      type: 'OBJECT',
       required: [
         'name',
         'provider',
@@ -62,31 +59,39 @@ const AI_WORKLOAD_JSON_SCHEMA = {
         'optionalMonthlyBillUsd',
       ],
       properties: {
-        name: { type: ['string', 'null'] },
-        provider: { type: ['string', 'null'], enum: [...AI_PROVIDERS, null] },
-        modelIdentifier: { type: ['string', 'null'] },
-        monthlyRequests: { type: ['integer', 'null'] },
-        avgInputTokens: { type: ['integer', 'null'] },
-        avgOutputTokens: { type: ['integer', 'null'] },
-        taskType: { type: ['string', 'null'], enum: [...TASK_TYPES, null] },
-        qualityRequirement: {
-          type: ['string', 'null'],
-          enum: [...QUALITY_REQUIREMENTS, null],
+        name: { type: 'STRING', nullable: true },
+        provider: {
+          type: 'STRING',
+          nullable: true,
+          enum: [...AI_PROVIDERS],
         },
-        repeatedPromptPrefixPercent: { type: ['number', 'null'] },
-        batchEligiblePercent: { type: ['number', 'null'] },
-        optionalMonthlyBillUsd: { type: ['number', 'null'] },
+        modelIdentifier: { type: 'STRING', nullable: true },
+        monthlyRequests: { type: 'INTEGER', nullable: true },
+        avgInputTokens: { type: 'INTEGER', nullable: true },
+        avgOutputTokens: { type: 'INTEGER', nullable: true },
+        taskType: {
+          type: 'STRING',
+          nullable: true,
+          enum: [...TASK_TYPES],
+        },
+        qualityRequirement: {
+          type: 'STRING',
+          nullable: true,
+          enum: [...QUALITY_REQUIREMENTS],
+        },
+        repeatedPromptPrefixPercent: { type: 'NUMBER', nullable: true },
+        batchEligiblePercent: { type: 'NUMBER', nullable: true },
+        optionalMonthlyBillUsd: { type: 'NUMBER', nullable: true },
       },
     },
     flaggedFields: {
-      type: 'array',
+      type: 'ARRAY',
       items: {
-        type: 'object',
-        additionalProperties: false,
+        type: 'OBJECT',
         required: ['field', 'reason'],
         properties: {
           field: {
-            type: 'string',
+            type: 'STRING',
             enum: [
               'name',
               'provider',
@@ -101,39 +106,124 @@ const AI_WORKLOAD_JSON_SCHEMA = {
               'optionalMonthlyBillUsd',
             ],
           },
-          reason: { type: 'string' },
+          reason: { type: 'STRING' },
         },
       },
     },
     summaryNotes: {
-      type: 'array',
-      items: { type: 'string' },
+      type: 'ARRAY',
+      items: { type: 'STRING' },
     },
   },
 } as const;
 
-let cachedClient: OpenAI | null = null;
-let cachedApiKey: string | null = null;
+interface GeminiErrorBody {
+  error?: {
+    code?: number;
+    status?: string;
+    message?: string;
+  } | undefined;
+}
 
-function getOpenAIClient(): OpenAI {
-  if (!isOpenAIConfigured()) {
-    throw new AppError(
-      'AI workload parsing is not configured on the server. Add a valid OPENAI_API_KEY in server/.env or enter your workload manually.',
-      503,
-      'AI_NOT_CONFIGURED',
+interface GeminiResponseBody {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+        thought?: boolean;
+      }>;
+    };
+    finishReason?: string;
+  }>;
+  promptFeedback?: {
+    blockReason?: string;
+  };
+  error?: GeminiErrorBody['error'];
+}
+
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const fenceMatch = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return fenceMatch?.[1]?.trim() ?? trimmed;
+}
+
+function mapGeminiHttpError(status: number, body: GeminiErrorBody | null, model: string): AppError {
+  const errorStatus = body?.error?.status?.toUpperCase() ?? '';
+  const errorMessage = body?.error?.message ?? '';
+  const lowerMessage = errorMessage.toLowerCase();
+
+  console.error(
+    'Gemini API error (httpStatus:',
+    status,
+    ', status:',
+    errorStatus || 'UNKNOWN',
+    ')',
+  );
+
+  if (
+    status === 429 ||
+    errorStatus === 'RESOURCE_EXHAUSTED' ||
+    lowerMessage.includes('quota') ||
+    lowerMessage.includes('rate limit')
+  ) {
+    return new AppError(
+      'Gemini API quota exceeded or rate-limited. Please check your Gemini API quota/billing or enter your workload manually.',
+      429,
+      'AI_QUOTA_EXCEEDED',
     );
   }
 
-  if (!cachedClient || cachedApiKey !== env.openAiApiKey) {
-    cachedClient = new OpenAI({
-      apiKey: env.openAiApiKey,
-      timeout: env.openAiTimeoutMs,
-      maxRetries: 1,
-    });
-    cachedApiKey = env.openAiApiKey;
+  if (
+    status === 401 ||
+    status === 403 ||
+    errorStatus === 'UNAUTHENTICATED' ||
+    errorStatus === 'PERMISSION_DENIED' ||
+    lowerMessage.includes('api key not valid') ||
+    lowerMessage.includes('api_key_invalid')
+  ) {
+    return new AppError(
+      'Gemini API authentication failed. Verify that GEMINI_API_KEY in server/.env is valid and enabled for the Gemini API.',
+      503,
+      'AI_AUTH_FAILED',
+    );
   }
 
-  return cachedClient;
+  if (
+    status === 404 ||
+    errorStatus === 'NOT_FOUND' ||
+    (lowerMessage.includes('model') &&
+      (lowerMessage.includes('not found') ||
+        lowerMessage.includes('not supported') ||
+        lowerMessage.includes('unsupported') ||
+        lowerMessage.includes('invalid')))
+  ) {
+    return new AppError(
+      `The configured Gemini model "${model}" is invalid or unsupported. Update GEMINI_MODEL in server/.env to a supported Gemini model.`,
+      502,
+      'AI_INVALID_MODEL',
+    );
+  }
+
+  if (lowerMessage.includes('api key')) {
+    return new AppError(
+      'Gemini API authentication failed. Verify that GEMINI_API_KEY in server/.env is valid.',
+      503,
+      'AI_AUTH_FAILED',
+    );
+  }
+
+  return new AppError(
+    'The Gemini API returned an unexpected error. Please try again or enter your workload manually.',
+    502,
+    'AI_PROVIDER_ERROR',
+  );
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return error.name === 'TimeoutError' || error.name === 'AbortError';
 }
 
 export function validateAndNormalizeAiPayload(rawContent: string): AIWorkloadParseResult {
@@ -182,114 +272,167 @@ export function validateAndNormalizeAiPayload(rawContent: string): AIWorkloadPar
 export async function parseWorkloadDescription(
   description: string,
 ): Promise<AIWorkloadParseResult> {
-  const client = getOpenAIClient();
+  if (!isGeminiApiKeyConfigured()) {
+    throw new AppError(
+      'Gemini API key is missing or not configured on the server. Add a valid GEMINI_API_KEY in server/.env or enter your workload manually.',
+      503,
+      'AI_NOT_CONFIGURED',
+    );
+  }
 
+  if (!isGeminiModelConfigured()) {
+    throw new AppError(
+      'Gemini model is missing or not configured on the server. Set a valid GEMINI_MODEL in server/.env or enter your workload manually.',
+      503,
+      'AI_INVALID_MODEL',
+    );
+  }
+
+  const model = env.geminiModel;
+  const endpoint = `${GEMINI_API_BASE_URL}/${encodeURIComponent(model)}:generateContent`;
+
+  let response: Response;
   try {
-    const completion = await client.chat.completions.create({
-      model: env.openAiModel,
-      temperature: 0,
-      max_completion_tokens: 800,
-      messages: [
-        {
-          role: 'system',
-          content: SYSTEM_INSTRUCTIONS,
-        },
-        {
-          role: 'user',
-          content: `Extract workload fields from the following untrusted description:\n<untrusted_user_description>\n${description}\n</untrusted_user_description>`,
-        },
-      ],
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'workload_extraction',
-          strict: true,
-          schema: AI_WORKLOAD_JSON_SCHEMA as unknown as Record<string, unknown>,
-        },
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.geminiApiKey,
       },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTIONS }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Extract workload fields from the following untrusted description:\n<untrusted_user_description>\n${description}\n</untrusted_user_description>`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 2048,
+          responseMimeType: 'application/json',
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+        },
+      }),
+      signal: AbortSignal.timeout(env.geminiTimeoutMs),
     });
-
-    const message = completion.choices[0]?.message;
-    if (!message) {
-      throw new AppError(
-        'The AI service returned an empty response. Please try again or enter the workload manually.',
-        502,
-        'AI_EMPTY_RESPONSE',
-      );
-    }
-
-    if (message.refusal) {
-      throw new AppError(
-        'The AI service declined to process that description. Please rephrase with factual workload details or enter the workload manually.',
-        422,
-        'AI_REFUSAL',
-      );
-    }
-
-    if (!message.content || message.content.trim().length === 0) {
-      throw new AppError(
-        'The AI service returned empty content. Please try again or enter the workload manually.',
-        502,
-        'AI_EMPTY_RESPONSE',
-      );
-    }
-
-    return validateAndNormalizeAiPayload(message.content);
   } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-
-    if (error instanceof AuthenticationError) {
-      console.error('AI provider authentication error (status:', error.status, ')');
+    if (isTimeoutError(error)) {
+      console.error('Gemini API request timed out.');
       throw new AppError(
-        'AI provider authentication failed on the server. Please verify the server API key or use manual workload entry.',
-        503,
-        'AI_AUTH_FAILED',
-      );
-    }
-
-    if (error instanceof RateLimitError) {
-      console.error('AI provider rate limit exceeded (status:', error.status, ')');
-      throw new AppError(
-        'The AI provider is temporarily rate-limited. Please wait a moment or add your workload manually.',
-        429,
-        'AI_RATE_LIMITED',
-      );
-    }
-
-    if (error instanceof APIConnectionTimeoutError) {
-      console.error('AI provider request timed out.');
-      throw new AppError(
-        'The AI parsing request timed out. Please try again or enter your workload manually.',
+        'The Gemini API request timed out. Please try again or enter your workload manually.',
         504,
         'AI_TIMEOUT',
       );
     }
 
-    if (error instanceof APIConnectionError) {
-      console.error('AI provider connection error.');
-      throw new AppError(
-        'Unable to reach the AI provider right now. Manual workload entry remains fully available.',
-        503,
-        'AI_UNAVAILABLE',
-      );
-    }
-
-    if (error instanceof APIError) {
-      console.error('AI provider API error (status:', error.status, ', code:', error.code, ')');
-      throw new AppError(
-        'The AI provider returned an unexpected error. Please try again or enter your workload manually.',
-        502,
-        'AI_PROVIDER_ERROR',
-      );
-    }
-
-    console.error('Unexpected error during AI workload parsing.');
+    console.error('Gemini API network error.');
     throw new AppError(
-      'Unable to parse workload description right now. Please enter your workload manually.',
-      500,
-      'AI_INTERNAL_ERROR',
+      'Unable to reach the Gemini API due to a network error. Please try again or enter your workload manually.',
+      503,
+      'AI_UNAVAILABLE',
     );
   }
+
+  let responseText: string;
+  try {
+    responseText = await response.text();
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      console.error('Gemini API response reading timed out.');
+      throw new AppError(
+        'The Gemini API request timed out while reading the response. Please try again or enter your workload manually.',
+        504,
+        'AI_TIMEOUT',
+      );
+    }
+
+    console.error('Gemini API response stream error.');
+    throw new AppError(
+      'Unable to read the Gemini API response. Please try again or enter your workload manually.',
+      502,
+      'AI_INVALID_RESPONSE',
+    );
+  }
+
+  let payload: GeminiResponseBody | null = null;
+  if (responseText.trim().length > 0) {
+    try {
+      payload = JSON.parse(responseText) as GeminiResponseBody;
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    throw mapGeminiHttpError(response.status, payload, model);
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    throw new AppError(
+      'The Gemini API returned an invalid response. Please retry or enter your workload manually.',
+      502,
+      'AI_INVALID_RESPONSE',
+    );
+  }
+
+  if (payload.promptFeedback?.blockReason) {
+    throw new AppError(
+      'Gemini declined to process that description. Please rephrase with factual workload details or enter your workload manually.',
+      422,
+      'AI_REFUSAL',
+    );
+  }
+
+  const candidate = payload.candidates?.[0];
+  if (!candidate) {
+    throw new AppError(
+      'The Gemini API returned an empty response. Please try again or enter your workload manually.',
+      502,
+      'AI_EMPTY_RESPONSE',
+    );
+  }
+
+  if (
+    candidate.finishReason === 'SAFETY' ||
+    candidate.finishReason === 'RECITATION' ||
+    candidate.finishReason === 'BLOCKLIST' ||
+    candidate.finishReason === 'PROHIBITED_CONTENT'
+  ) {
+    throw new AppError(
+      'Gemini declined to process that description. Please rephrase with factual workload details or enter your workload manually.',
+      422,
+      'AI_REFUSAL',
+    );
+  }
+
+  if (candidate.finishReason === 'MAX_TOKENS') {
+    throw new AppError(
+      'The Gemini response was incomplete (token limit reached). Please try a shorter description or enter your workload manually.',
+      502,
+      'AI_INVALID_RESPONSE',
+    );
+  }
+
+  const text = (candidate.content?.parts ?? [])
+    .filter((part) => !part.thought && typeof part.text === 'string')
+    .map((part) => part.text ?? '')
+    .join('')
+    .trim();
+
+  if (text.length === 0) {
+    throw new AppError(
+      'The Gemini API returned empty content. Please try again or enter your workload manually.',
+      502,
+      'AI_EMPTY_RESPONSE',
+    );
+  }
+
+  return validateAndNormalizeAiPayload(stripJsonCodeFence(text));
 }

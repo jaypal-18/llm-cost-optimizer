@@ -103,7 +103,7 @@ export const workloadDraftSchema = z
         message: 'Model identifier cannot contain spaces (e.g. gpt-4o).',
       }),
     monthlyRequests: requiredIntegerField('Monthly request volume', {
-      min: 1,
+      min: 0,
       max: 1_000_000_000,
     }),
     avgInputTokens: requiredIntegerField('Average input tokens', {
@@ -145,6 +145,7 @@ export const aiParseRequestSchema = z
     description: z
       .string({ error: 'Please provide a workload description.' })
       .trim()
+      .min(1, 'Please provide a workload description.')
       .min(10, 'Description must be at least 10 characters long.')
       .max(
         env.aiDescriptionMaxChars,

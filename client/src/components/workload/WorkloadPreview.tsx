@@ -1,4 +1,5 @@
-import { CheckCircle2, Edit3, Info } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Edit3, Info } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { WorkloadEntry } from '../../types/workload';
 import { formatInteger } from '../../utils/workloadOptions';
 
@@ -32,20 +33,30 @@ export function WorkloadPreview({ entries, onEdit }: WorkloadPreviewProps) {
               {entries.length === 1 ? 'workload' : 'workloads'})
             </h2>
             <p className="mt-1 text-sm text-emerald-800">
-              All workload parameters passed validation and are ready for pricing lookup and
-              optimization analysis in the next milestone.
+              All workload parameters passed server validation and are ready for deterministic cost
+              calculation and optimization analysis.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-medium text-emerald-900 shadow-2xs transition-colors hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-        >
-          <Edit3 className="h-4 w-4" aria-hidden="true" />
-          <span>Edit Workloads</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onEdit}
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-medium text-emerald-900 shadow-2xs transition-colors hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+          >
+            <Edit3 className="h-4 w-4" aria-hidden="true" />
+            <span>Edit Workloads</span>
+          </button>
+
+          <Link
+            to="/results"
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+          >
+            <span>Calculate Costs &amp; View Dashboard</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       {/* Pure Usage Totals (No fake prices or savings) */}
@@ -159,9 +170,10 @@ export function WorkloadPreview({ entries, onEdit }: WorkloadPreviewProps) {
       <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-100/70 p-4 text-xs text-slate-600">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
         <p>
-          Workload Intake Verified: Cost calculations, official model pricing lookups, and
-          optimization recommendations are intentionally deferred to upcoming development phases. No
-          synthetic financial estimates are displayed.
+          Click <span className="font-semibold text-slate-800">Calculate Costs &amp; View Dashboard</span>{' '}
+          above to run the deterministic backend pricing engine, inspect sequential optimization
+          strategies (model right-sizing, prompt caching, batch processing, routing, and optional
+          Meterline assumption), and compare verified alternative models.
         </p>
       </div>
     </div>

@@ -37,6 +37,16 @@ export function Navbar() {
           >
             Workload Intake
           </NavLink>
+          <NavLink
+            to="/results"
+            className={({ isActive }) =>
+              `text-sm font-medium transition-colors ${
+                isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+              }`
+            }
+          >
+            Results
+          </NavLink>
           <Link
             to="/analyze"
             className="hidden sm:inline-flex items-center justify-center rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"

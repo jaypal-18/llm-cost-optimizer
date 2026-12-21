@@ -157,7 +157,7 @@ export function WorkloadFieldsGrid({
           name="monthlyRequests"
           type="number"
           inputMode="numeric"
-          min={1}
+          min={0}
           step={1}
           value={workload.monthlyRequests}
           onChange={(e) => onFieldChange('monthlyRequests', e.target.value)}

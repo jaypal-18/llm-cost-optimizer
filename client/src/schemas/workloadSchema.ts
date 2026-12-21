@@ -66,6 +66,7 @@ export const AI_DESCRIPTION_MAX_CHARS = 4000;
 export const aiDescriptionSchema = z
   .string()
   .trim()
+  .min(1, 'Please enter a workload description.')
   .min(
     AI_DESCRIPTION_MIN_CHARS,
     `Please enter at least ${AI_DESCRIPTION_MIN_CHARS} characters describing your AI workload.`,
@@ -94,7 +95,7 @@ export const workloadDraftSchema = z.object({
       message: 'Model identifier cannot contain spaces (e.g. gpt-4o).',
     }),
   monthlyRequests: requiredIntegerField('Monthly request volume', {
-    min: 1,
+    min: 0,
     max: 1_000_000_000,
   }),
   avgInputTokens: requiredIntegerField('Average input tokens', {
